@@ -516,16 +516,26 @@
   }
 
   /* ==========================================================================
-     5. NATIVE ENGLISH WEB SPEECH TTS & LOFI GAME AUDIO ENGINE
+     5. NATIVE ENGLISH WEB SPEECH TTS & REAL LOFI MP3 AUDIO ENGINE
      ========================================================================== */
+  const LOFI_PLAYLIST = [
+    { title: 'At My Front Door (Lofi Chill)', src: './assets/audio/lofi-1.mp3' },
+    { title: 'Foggy Morning Study Beat', src: './assets/audio/lofi-2.mp3' }
+  ];
+
   class GameAudioAndSpeechEngine {
     constructor() {
       this.ctx = null;
       this.muted = false;
       this.started = false;
-      this.filterNode = null;
       this.masterGain = null;
       this.preferredVoice = null;
+      this.trackIndex = 0;
+      this.bgm = new Audio(LOFI_PLAYLIST[0].src);
+      this.bgm.preload = 'auto';
+      this.bgm.volume = 0.78;
+      this.bgm.loop = false;
+      this.bgm.addEventListener('ended', () => this.nextTrack());
       this.initSpeechVoices();
     }
 
@@ -546,12 +556,22 @@
     speakEnglish(text, rate = 0.94) {
       if (!('speechSynthesis' in window)) return;
       try {
+        // Duck BGM volume slightly while English speech is playing
+        if (this.bgm && !this.muted) {
+          this.bgm.volume = 0.25;
+        }
         window.speechSynthesis.cancel();
         const utter = new SpeechSynthesisUtterance(text);
         utter.lang = 'en-US';
         utter.rate = rate;
         utter.pitch = 1.0;
         if (this.preferredVoice) utter.voice = this.preferredVoice;
+        utter.onend = () => {
+          if (this.bgm && !this.muted) this.bgm.volume = 0.78;
+        };
+        utter.onerror = () => {
+          if (this.bgm && !this.muted) this.bgm.volume = 0.78;
+        };
         window.speechSynthesis.speak(utter);
       } catch (err) {
         // Ignore TTS blocked error if no user gesture yet
@@ -559,144 +579,40 @@
     }
 
     init(withAudio = true) {
-      if (this.started) {
-        if (this.ctx && this.ctx.state === 'suspended') {
-          this.ctx.resume();
+      if (!this.ctx) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (AudioCtx) {
+          this.ctx = new AudioCtx();
+          this.masterGain = this.ctx.createGain();
+          this.masterGain.gain.value = withAudio ? 0.35 : 0.0;
+          this.masterGain.connect(this.ctx.destination);
         }
-        this.setMute(!withAudio);
-        return;
       }
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (!AudioCtx) return;
-
-      this.ctx = new AudioCtx();
-      if (this.ctx.state === 'suspended') {
+      if (this.ctx && this.ctx.state === 'suspended') {
         this.ctx.resume();
       }
-      this.masterGain = this.ctx.createGain();
-      this.masterGain.gain.value = withAudio ? 0.36 : 0.0;
-
-      this.filterNode = this.ctx.createBiquadFilter();
-      this.filterNode.type = 'lowpass';
-      this.filterNode.frequency.value = 3200;
-
-      this.filterNode.connect(this.masterGain);
-      this.masterGain.connect(this.ctx.destination);
 
       this.muted = !withAudio;
       this.started = true;
-      this.startLofiSequencer();
+
+      if (withAudio) {
+        this.bgm.muted = false;
+        this.bgm.volume = 0.78;
+        this.bgm.play().catch(() => {});
+      } else {
+        this.bgm.pause();
+      }
       this.updateUI();
     }
 
-    startLofiSequencer() {
-      // 4-Bar Chill Lofi Jazz Progression: Fmaj9 -> Em7 -> Dm9 -> Cmaj9
-      const chords = [
-        { bass: 87.31, notes: [174.61, 220.0, 261.63, 329.63, 392.0], melody: [523.25, 659.25, 587.33, 523.25] },
-        { bass: 82.41, notes: [164.81, 196.0, 246.94, 293.66, 392.0], melody: [493.88, 587.33, 659.25, 783.99] },
-        { bass: 73.42, notes: [146.83, 174.61, 220.0, 261.63, 329.63], melody: [440.0, 523.25, 587.33, 659.25] },
-        { bass: 65.41, notes: [130.81, 164.81, 196.0, 246.94, 293.66], melody: [392.0, 523.25, 493.88, 440.0] }
-      ];
-
-      this._lofiStep = 0;
-      const stepMs = 375; // ~80 BPM eighth-notes
-
-      const playStep = () => {
-        if (!this.ctx || this.muted) return;
-        if (this.ctx.state === 'suspended') this.ctx.resume();
-
-        const now = this.ctx.currentTime;
-        const step = this._lofiStep % 32;
-        const barIdx = Math.floor(step / 8);
-        const beatInBar = step % 8;
-        const chord = chords[barIdx];
-
-        // 1. Warm Rhodes Electric Piano Chord on beat 0 & soft syncopation on beat 5
-        if (beatInBar === 0 || beatInBar === 5) {
-          const vel = beatInBar === 0 ? 0.11 : 0.065;
-          const dur = beatInBar === 0 ? 2.1 : 1.1;
-          chord.notes.forEach((freq, i) => {
-            const osc = this.ctx.createOscillator();
-            const g = this.ctx.createGain();
-            osc.type = i % 2 === 0 ? 'triangle' : 'sine';
-            osc.frequency.setValueAtTime(freq, now);
-            osc.detune.setValueAtTime((i - 2) * 4, now);
-            g.gain.setValueAtTime(0.001, now);
-            g.gain.linearRampToValueAtTime(vel / chord.notes.length, now + 0.045);
-            g.gain.exponentialRampToValueAtTime(0.0008, now + dur);
-            osc.connect(g);
-            g.connect(this.filterNode);
-            osc.start(now);
-            osc.stop(now + dur + 0.05);
-          });
-        }
-
-        // 2. Warm Sub-Bass on beats 0 and 4
-        if (beatInBar === 0 || beatInBar === 4) {
-          const bOsc = this.ctx.createOscillator();
-          const bGain = this.ctx.createGain();
-          bOsc.type = 'sine';
-          bOsc.frequency.setValueAtTime(chord.bass, now);
-          bGain.gain.setValueAtTime(0.001, now);
-          bGain.gain.linearRampToValueAtTime(0.16, now + 0.03);
-          bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.75);
-          bOsc.connect(bGain);
-          bGain.connect(this.filterNode);
-          bOsc.start(now);
-          bOsc.stop(now + 0.8);
-        }
-
-        // 3. Soft Lofi Kick on beats 0 and 5
-        if (beatInBar === 0 || beatInBar === 5) {
-          const kOsc = this.ctx.createOscillator();
-          const kGain = this.ctx.createGain();
-          kOsc.type = 'sine';
-          kOsc.frequency.setValueAtTime(115, now);
-          kOsc.frequency.exponentialRampToValueAtTime(38, now + 0.12);
-          kGain.gain.setValueAtTime(0.22, now);
-          kGain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
-          kOsc.connect(kGain);
-          kGain.connect(this.masterGain);
-          kOsc.start(now);
-          kOsc.stop(now + 0.18);
-        }
-
-        // 4. Gentle Lofi Rim/Snare on beats 2 and 6
-        if (beatInBar === 2 || beatInBar === 6) {
-          const sOsc = this.ctx.createOscillator();
-          const sGain = this.ctx.createGain();
-          sOsc.type = 'triangle';
-          sOsc.frequency.setValueAtTime(320, now);
-          sOsc.frequency.exponentialRampToValueAtTime(120, now + 0.075);
-          sGain.gain.setValueAtTime(0.085, now);
-          sGain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
-          sOsc.connect(sGain);
-          sGain.connect(this.filterNode);
-          sOsc.start(now);
-          sOsc.stop(now + 0.1);
-        }
-
-        // 5. Chill Pluck Melody notes on beats 1, 3, 6
-        if (beatInBar === 1 || beatInBar === 3 || beatInBar === 6) {
-          const mFreq = chord.melody[(beatInBar + barIdx) % chord.melody.length];
-          const mOsc = this.ctx.createOscillator();
-          const mGain = this.ctx.createGain();
-          mOsc.type = 'sine';
-          mOsc.frequency.setValueAtTime(mFreq, now);
-          mGain.gain.setValueAtTime(0.001, now);
-          mGain.gain.linearRampToValueAtTime(0.065, now + 0.02);
-          mGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.55);
-          mOsc.connect(mGain);
-          mGain.connect(this.filterNode);
-          mOsc.start(now);
-          mOsc.stop(now + 0.6);
-        }
-
-        this._lofiStep++;
-      };
-
-      playStep();
-      this._lofiTimer = setInterval(playStep, stepMs);
+    nextTrack() {
+      this.trackIndex = (this.trackIndex + 1) % LOFI_PLAYLIST.length;
+      this.bgm.src = LOFI_PLAYLIST[this.trackIndex].src;
+      this.bgm.volume = 0.78;
+      this.muted = false;
+      this.started = true;
+      this.bgm.play().catch(() => {});
+      this.updateUI();
     }
 
     setMute(mute) {
@@ -705,7 +621,16 @@
         if (!this.muted && this.ctx.state === 'suspended') {
           this.ctx.resume();
         }
-        this.masterGain.gain.setTargetAtTime(this.muted ? 0.0 : 0.36, this.ctx.currentTime, 0.12);
+        this.masterGain.gain.setTargetAtTime(this.muted ? 0.0 : 0.35, this.ctx.currentTime, 0.1);
+      }
+      if (this.bgm) {
+        if (this.muted) {
+          this.bgm.pause();
+        } else {
+          this.bgm.muted = false;
+          this.bgm.volume = 0.78;
+          this.bgm.play().catch(() => {});
+        }
       }
       this.updateUI();
     }
@@ -2407,6 +2332,10 @@
       if (headerMusicBtn) {
         headerMusicBtn.addEventListener('click', () => this.audio.toggleMute());
       }
+      const headerTrackBtn = document.getElementById('js-header-track-btn');
+      if (headerTrackBtn) {
+        headerTrackBtn.addEventListener('click', () => this.audio.nextTrack());
+      }
 
       // Wheel scrolling
       window.addEventListener('wheel', (e) => {
@@ -2420,7 +2349,82 @@
       const cursorEl = document.getElementById('js-cursor');
       const cursorLabel = document.getElementById('js-cursor-label');
 
+      // Direct Mobile Touch Scrolling & Tap Raycasting
+      let touchStartY = 0;
+      let touchPrevY = 0;
+      let touchStartX = 0;
+      let touchMoved = false;
+
+      window.addEventListener('touchstart', (e) => {
+        if (!e.touches || e.touches.length === 0) return;
+        const t = e.touches[0];
+        touchStartX = t.clientX;
+        touchStartY = t.clientY;
+        touchPrevY = t.clientY;
+        touchMoved = false;
+
+        const nx = (t.clientX / this.width) * 2 - 1;
+        const ny = -(t.clientY / this.height) * 2 + 1;
+        this.mouseNDC.set(nx, ny);
+      }, { passive: true });
+
+      window.addEventListener('touchmove', (e) => {
+        if (!e.touches || e.touches.length === 0) return;
+        const t = e.touches[0];
+        const dy = touchPrevY - t.clientY;
+        if (Math.hypot(t.clientX - touchStartX, t.clientY - touchStartY) > 6) {
+          touchMoved = true;
+        }
+        if (this.currentView === 'projects') {
+          this.scrollPos = THREE.MathUtils.clamp(this.scrollPos + dy * 2.4, 0, this.projectsHeight);
+        } else if (this.currentView === 'case') {
+          this.caseScrollPos = THREE.MathUtils.clamp(this.caseScrollPos + dy * 2.2, 0, this.caseMaxScroll);
+        }
+        touchPrevY = t.clientY;
+      }, { passive: true });
+
+      window.addEventListener('touchend', (e) => {
+        if (!touchMoved && e.changedTouches && e.changedTouches.length > 0) {
+          const targetEl = e.target;
+          // Ignore if user tapped on a UI button or card
+          if (targetEl && targetEl.closest && targetEl.closest('button, a, .room-card, .quest-banner, .arena-card')) {
+            return;
+          }
+          const t = e.changedTouches[0];
+          const nx = (t.clientX / this.width) * 2 - 1;
+          const ny = -(t.clientY / this.height) * 2 + 1;
+          this.mouseNDC.set(nx, ny);
+
+          if (this.currentView === 'projects') {
+            this.raycaster.setFromCamera(this.mouseNDC, this.camera);
+            const activeThumbMeshes = this.projectCards.filter((c) => c.group.visible).map((c) => c.thumbMesh);
+            const hits = this.raycaster.intersectObjects(activeThumbMeshes, false);
+            if (hits.length > 0) {
+              const hitGroup = hits[0].object.userData.parentCard;
+              const matchedCard = this.projectCards.find((c) => c.group === hitGroup);
+              if (matchedCard) {
+                if (matchedCard.project.category === 'room3d' || matchedCard.project.id === '01') {
+                  this.switchView('room');
+                } else {
+                  this.switchView('case', matchedCard.project);
+                }
+              }
+            }
+          } else if (this.currentView === 'room') {
+            this.raycaster.setFromCamera(this.mouseNDC, this.camera);
+            const hits = this.raycaster.intersectObjects(this.roomClickableMeshes, false);
+            if (hits.length > 0) {
+              const vIdx = hits[0].object.userData.vocabIndex;
+              if (typeof vIdx === 'number') {
+                this.handle3DObjectSelected(vIdx, true);
+              }
+            }
+          }
+        }
+      }, { passive: true });
+
       this.hitTarget.addEventListener('pointerdown', (e) => {
+        if (e.pointerType === 'touch') return;
         this.isPointerDown = true;
         this.isDragging = false;
         this.dragStartX = e.clientX;
@@ -2431,6 +2435,7 @@
       });
 
       window.addEventListener('pointermove', (e) => {
+        if (e.pointerType === 'touch') return;
         this.cursorPx.x = e.clientX;
         this.cursorPx.y = e.clientY;
 

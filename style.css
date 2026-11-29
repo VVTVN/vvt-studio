@@ -37,7 +37,6 @@ body {
   user-select: none;
   width: 100vw;
   height: 100vh;
-  cursor: none;
 }
 
 body::-webkit-scrollbar {
@@ -46,7 +45,7 @@ body::-webkit-scrollbar {
 }
 
 a, button {
-  cursor: none;
+  cursor: pointer;
   font-family: inherit;
   color: inherit;
   text-decoration: none;
@@ -1141,6 +1140,23 @@ a, button {
   position: fixed;
   inset: 0;
   z-index: 50;
+  touch-action: none;
+}
+
+.vocab-actions {
+  display: flex;
+  gap: 0.35rem;
+  align-items: center;
+}
+
+.speak-btn--sub {
+  background: rgba(28, 28, 28, 0.12);
+  color: #1c1c1c;
+}
+
+.speak-btn--sub:hover {
+  background: #1c1c1c;
+  color: #fff;
 }
 
 .gl-wrapper {
