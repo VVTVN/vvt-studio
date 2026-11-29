@@ -516,11 +516,11 @@
   }
 
   /* ==========================================================================
-     5. NATIVE ENGLISH WEB SPEECH TTS & REAL LOFI MP3 AUDIO ENGINE
+     5. NATIVE ENGLISH WEB SPEECH TTS & CLEAN CHILL PIANO MP3 AUDIO ENGINE
      ========================================================================== */
   const LOFI_PLAYLIST = [
-    { title: 'At My Front Door (Lofi Chill)', src: './assets/audio/lofi-1.mp3' },
-    { title: 'Foggy Morning Study Beat', src: './assets/audio/lofi-2.mp3' }
+    { title: 'Birds of Paradise (Clean Piano Chill)', src: './assets/audio/lofi-1.mp3?v=4' },
+    { title: 'Morning Study Beat', src: './assets/audio/lofi-2.mp3?v=4' }
   ];
 
   class GameAudioAndSpeechEngine {
@@ -531,9 +531,10 @@
       this.masterGain = null;
       this.preferredVoice = null;
       this.trackIndex = 0;
+      this.defaultVol = 0.24;
       this.bgm = new Audio(LOFI_PLAYLIST[0].src);
       this.bgm.preload = 'auto';
-      this.bgm.volume = 0.78;
+      this.bgm.volume = this.defaultVol;
       this.bgm.loop = false;
       this.bgm.addEventListener('ended', () => this.nextTrack());
       this.initSpeechVoices();
@@ -558,7 +559,7 @@
       try {
         // Duck BGM volume slightly while English speech is playing
         if (this.bgm && !this.muted) {
-          this.bgm.volume = 0.25;
+          this.bgm.volume = 0.08;
         }
         window.speechSynthesis.cancel();
         const utter = new SpeechSynthesisUtterance(text);
@@ -567,10 +568,10 @@
         utter.pitch = 1.0;
         if (this.preferredVoice) utter.voice = this.preferredVoice;
         utter.onend = () => {
-          if (this.bgm && !this.muted) this.bgm.volume = 0.78;
+          if (this.bgm && !this.muted) this.bgm.volume = this.defaultVol;
         };
         utter.onerror = () => {
-          if (this.bgm && !this.muted) this.bgm.volume = 0.78;
+          if (this.bgm && !this.muted) this.bgm.volume = this.defaultVol;
         };
         window.speechSynthesis.speak(utter);
       } catch (err) {
@@ -584,7 +585,7 @@
         if (AudioCtx) {
           this.ctx = new AudioCtx();
           this.masterGain = this.ctx.createGain();
-          this.masterGain.gain.value = withAudio ? 0.35 : 0.0;
+          this.masterGain.gain.value = withAudio ? 0.14 : 0.0;
           this.masterGain.connect(this.ctx.destination);
         }
       }
@@ -597,7 +598,7 @@
 
       if (withAudio) {
         this.bgm.muted = false;
-        this.bgm.volume = 0.78;
+        this.bgm.volume = this.defaultVol;
         this.bgm.play().catch(() => {});
       } else {
         this.bgm.pause();
@@ -608,7 +609,7 @@
     nextTrack() {
       this.trackIndex = (this.trackIndex + 1) % LOFI_PLAYLIST.length;
       this.bgm.src = LOFI_PLAYLIST[this.trackIndex].src;
-      this.bgm.volume = 0.78;
+      this.bgm.volume = this.defaultVol;
       this.muted = false;
       this.started = true;
       this.bgm.play().catch(() => {});
@@ -621,14 +622,14 @@
         if (!this.muted && this.ctx.state === 'suspended') {
           this.ctx.resume();
         }
-        this.masterGain.gain.setTargetAtTime(this.muted ? 0.0 : 0.35, this.ctx.currentTime, 0.1);
+        this.masterGain.gain.setTargetAtTime(this.muted ? 0.0 : 0.14, this.ctx.currentTime, 0.1);
       }
       if (this.bgm) {
         if (this.muted) {
           this.bgm.pause();
         } else {
           this.bgm.muted = false;
-          this.bgm.volume = 0.78;
+          this.bgm.volume = this.defaultVol;
           this.bgm.play().catch(() => {});
         }
       }
@@ -643,70 +644,31 @@
       this.setMute(!this.muted);
     }
 
-    playRatchet() {
-      if (!this.started || this.muted || !this.ctx) return;
-      const now = this.ctx.currentTime;
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(980, now);
-      osc.frequency.exponentialRampToValueAtTime(340, now + 0.04);
-      gain.gain.setValueAtTime(0.14, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
-      osc.connect(gain);
-      gain.connect(this.masterGain);
-      osc.start(now);
-      osc.stop(now + 0.05);
-    }
+    // Disabled noisy Unseen ratchet sound so audio remains crystal clear
+    playRatchet() {}
 
-    playHover() {
-      if (!this.started || this.muted || !this.ctx) return;
-      const now = this.ctx.currentTime;
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(587.33, now);
-      gain.gain.setValueAtTime(0.07, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
-      osc.connect(gain);
-      gain.connect(this.masterGain);
-      osc.start(now);
-      osc.stop(now + 0.24);
-    }
+    playHover() {}
 
-    // Celebratory 2-note major chime when player finds a 3D object or answers a quiz correctly!
+    // Soft celebratory major chime when player finds a 3D object or answers a quiz correctly!
     playSuccessChime() {
       if (!this.started || this.muted || !this.ctx) return;
       const now = this.ctx.currentTime;
-      [523.25, 659.25, 783.99, 1046.5].forEach((freq, i) => {
+      [523.25, 659.25, 783.99].forEach((freq, i) => {
         const osc = this.ctx.createOscillator();
         const gain = this.ctx.createGain();
         osc.type = 'sine';
-        osc.frequency.setValueAtTime(freq, now + i * 0.065);
-        gain.gain.setValueAtTime(0.11, now + i * 0.065);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.065 + 0.35);
+        osc.frequency.setValueAtTime(freq, now + i * 0.07);
+        gain.gain.setValueAtTime(0.06, now + i * 0.07);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.07 + 0.28);
         osc.connect(gain);
         gain.connect(this.masterGain);
-        osc.start(now + i * 0.065);
-        osc.stop(now + i * 0.065 + 0.36);
+        osc.start(now + i * 0.07);
+        osc.stop(now + i * 0.07 + 0.3);
       });
     }
 
-    playErrorBuzz() {
-      if (!this.started || this.muted || !this.ctx) return;
-      const now = this.ctx.currentTime;
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(165, now);
-      osc.frequency.linearRampToValueAtTime(130, now + 0.18);
-      gain.gain.setValueAtTime(0.08, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
-      osc.connect(gain);
-      gain.connect(this.masterGain);
-      osc.start(now);
-      osc.stop(now + 0.21);
-    }
+    // Disabled harsh sawtooth buzz sound
+    playErrorBuzz() {}
 
     updateUI() {
       const label = document.getElementById('js-mute-label');
@@ -2362,10 +2324,6 @@
         touchStartY = t.clientY;
         touchPrevY = t.clientY;
         touchMoved = false;
-
-        const nx = (t.clientX / this.width) * 2 - 1;
-        const ny = -(t.clientY / this.height) * 2 + 1;
-        this.mouseNDC.set(nx, ny);
       }, { passive: true });
 
       window.addEventListener('touchmove', (e) => {
@@ -2585,13 +2543,19 @@
       if (pctEl) pctEl.textContent = `${String(pct).padStart(2, '0')}%`;
       if (velEl) velEl.textContent = Math.abs(this.velocity * 100).toFixed(2);
 
-      const brownianX = Math.sin(elapsed * 0.55) * 12;
-      const brownianY = Math.cos(elapsed * 0.42) * 9;
-      this.camera.position.x = brownianX + this.smoothMouse.x * 65;
-      this.camera.position.y = brownianY + this.smoothMouse.y * 40;
-      this.camera.rotation.y = -this.smoothMouse.x * 0.038;
-      this.camera.rotation.x = this.smoothMouse.y * 0.028;
-      this.camera.rotation.z = -0.045 * (this.smoothMouse.x - this.smoothMouse2.x);
+      if (this.isTouchOrMobile) {
+        this.camera.position.x = 0;
+        this.camera.position.y = 0;
+        this.camera.rotation.set(0, 0, 0);
+      } else {
+        const brownianX = Math.sin(elapsed * 0.55) * 12;
+        const brownianY = Math.cos(elapsed * 0.42) * 9;
+        this.camera.position.x = brownianX + this.smoothMouse.x * 65;
+        this.camera.position.y = brownianY + this.smoothMouse.y * 40;
+        this.camera.rotation.y = -this.smoothMouse.x * 0.038;
+        this.camera.rotation.x = this.smoothMouse.y * 0.028;
+        this.camera.rotation.z = -0.045 * (this.smoothMouse.x - this.smoothMouse2.x);
+      }
 
       this.raycaster.setFromCamera(this.mouseNDC, this.camera);
       const activeThumbMeshes = [];
