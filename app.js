@@ -560,46 +560,152 @@
 
     init(withAudio = true) {
       if (this.started) {
-        if (!withAudio) this.setMute(true);
+        if (this.ctx && this.ctx.state === 'suspended') {
+          this.ctx.resume();
+        }
+        this.setMute(!withAudio);
         return;
       }
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) return;
 
       this.ctx = new AudioCtx();
+      if (this.ctx.state === 'suspended') {
+        this.ctx.resume();
+      }
       this.masterGain = this.ctx.createGain();
-      this.masterGain.gain.value = withAudio ? 0.16 : 0.0;
+      this.masterGain.gain.value = withAudio ? 0.36 : 0.0;
 
       this.filterNode = this.ctx.createBiquadFilter();
       this.filterNode.type = 'lowpass';
-      this.filterNode.frequency.value = 6000;
+      this.filterNode.frequency.value = 3200;
 
       this.filterNode.connect(this.masterGain);
       this.masterGain.connect(this.ctx.destination);
 
-      // Warm Lofi Study Chord Pad (Fmaj7: F3 - A3 - C4 - E4 - G4)
-      const freqs = [174.61, 220.0, 261.63, 329.63, 392.0];
-      freqs.forEach((f, idx) => {
-        const osc = this.ctx.createOscillator();
-        const oscGain = this.ctx.createGain();
-        osc.type = idx % 2 === 0 ? 'sine' : 'triangle';
-        osc.frequency.value = f;
-        osc.detune.value = (idx - 2) * 3;
-        oscGain.gain.value = 0.032 / freqs.length;
-        osc.connect(oscGain);
-        oscGain.connect(this.filterNode);
-        osc.start();
-      });
-
       this.muted = !withAudio;
       this.started = true;
+      this.startLofiSequencer();
       this.updateUI();
+    }
+
+    startLofiSequencer() {
+      // 4-Bar Chill Lofi Jazz Progression: Fmaj9 -> Em7 -> Dm9 -> Cmaj9
+      const chords = [
+        { bass: 87.31, notes: [174.61, 220.0, 261.63, 329.63, 392.0], melody: [523.25, 659.25, 587.33, 523.25] },
+        { bass: 82.41, notes: [164.81, 196.0, 246.94, 293.66, 392.0], melody: [493.88, 587.33, 659.25, 783.99] },
+        { bass: 73.42, notes: [146.83, 174.61, 220.0, 261.63, 329.63], melody: [440.0, 523.25, 587.33, 659.25] },
+        { bass: 65.41, notes: [130.81, 164.81, 196.0, 246.94, 293.66], melody: [392.0, 523.25, 493.88, 440.0] }
+      ];
+
+      this._lofiStep = 0;
+      const stepMs = 375; // ~80 BPM eighth-notes
+
+      const playStep = () => {
+        if (!this.ctx || this.muted) return;
+        if (this.ctx.state === 'suspended') this.ctx.resume();
+
+        const now = this.ctx.currentTime;
+        const step = this._lofiStep % 32;
+        const barIdx = Math.floor(step / 8);
+        const beatInBar = step % 8;
+        const chord = chords[barIdx];
+
+        // 1. Warm Rhodes Electric Piano Chord on beat 0 & soft syncopation on beat 5
+        if (beatInBar === 0 || beatInBar === 5) {
+          const vel = beatInBar === 0 ? 0.11 : 0.065;
+          const dur = beatInBar === 0 ? 2.1 : 1.1;
+          chord.notes.forEach((freq, i) => {
+            const osc = this.ctx.createOscillator();
+            const g = this.ctx.createGain();
+            osc.type = i % 2 === 0 ? 'triangle' : 'sine';
+            osc.frequency.setValueAtTime(freq, now);
+            osc.detune.setValueAtTime((i - 2) * 4, now);
+            g.gain.setValueAtTime(0.001, now);
+            g.gain.linearRampToValueAtTime(vel / chord.notes.length, now + 0.045);
+            g.gain.exponentialRampToValueAtTime(0.0008, now + dur);
+            osc.connect(g);
+            g.connect(this.filterNode);
+            osc.start(now);
+            osc.stop(now + dur + 0.05);
+          });
+        }
+
+        // 2. Warm Sub-Bass on beats 0 and 4
+        if (beatInBar === 0 || beatInBar === 4) {
+          const bOsc = this.ctx.createOscillator();
+          const bGain = this.ctx.createGain();
+          bOsc.type = 'sine';
+          bOsc.frequency.setValueAtTime(chord.bass, now);
+          bGain.gain.setValueAtTime(0.001, now);
+          bGain.gain.linearRampToValueAtTime(0.16, now + 0.03);
+          bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.75);
+          bOsc.connect(bGain);
+          bGain.connect(this.filterNode);
+          bOsc.start(now);
+          bOsc.stop(now + 0.8);
+        }
+
+        // 3. Soft Lofi Kick on beats 0 and 5
+        if (beatInBar === 0 || beatInBar === 5) {
+          const kOsc = this.ctx.createOscillator();
+          const kGain = this.ctx.createGain();
+          kOsc.type = 'sine';
+          kOsc.frequency.setValueAtTime(115, now);
+          kOsc.frequency.exponentialRampToValueAtTime(38, now + 0.12);
+          kGain.gain.setValueAtTime(0.22, now);
+          kGain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+          kOsc.connect(kGain);
+          kGain.connect(this.masterGain);
+          kOsc.start(now);
+          kOsc.stop(now + 0.18);
+        }
+
+        // 4. Gentle Lofi Rim/Snare on beats 2 and 6
+        if (beatInBar === 2 || beatInBar === 6) {
+          const sOsc = this.ctx.createOscillator();
+          const sGain = this.ctx.createGain();
+          sOsc.type = 'triangle';
+          sOsc.frequency.setValueAtTime(320, now);
+          sOsc.frequency.exponentialRampToValueAtTime(120, now + 0.075);
+          sGain.gain.setValueAtTime(0.085, now);
+          sGain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+          sOsc.connect(sGain);
+          sGain.connect(this.filterNode);
+          sOsc.start(now);
+          sOsc.stop(now + 0.1);
+        }
+
+        // 5. Chill Pluck Melody notes on beats 1, 3, 6
+        if (beatInBar === 1 || beatInBar === 3 || beatInBar === 6) {
+          const mFreq = chord.melody[(beatInBar + barIdx) % chord.melody.length];
+          const mOsc = this.ctx.createOscillator();
+          const mGain = this.ctx.createGain();
+          mOsc.type = 'sine';
+          mOsc.frequency.setValueAtTime(mFreq, now);
+          mGain.gain.setValueAtTime(0.001, now);
+          mGain.gain.linearRampToValueAtTime(0.065, now + 0.02);
+          mGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.55);
+          mOsc.connect(mGain);
+          mGain.connect(this.filterNode);
+          mOsc.start(now);
+          mOsc.stop(now + 0.6);
+        }
+
+        this._lofiStep++;
+      };
+
+      playStep();
+      this._lofiTimer = setInterval(playStep, stepMs);
     }
 
     setMute(mute) {
       this.muted = mute;
       if (this.ctx && this.masterGain) {
-        this.masterGain.gain.setTargetAtTime(this.muted ? 0.0 : 0.16, this.ctx.currentTime, 0.15);
+        if (!this.muted && this.ctx.state === 'suspended') {
+          this.ctx.resume();
+        }
+        this.masterGain.gain.setTargetAtTime(this.muted ? 0.0 : 0.36, this.ctx.currentTime, 0.12);
       }
       this.updateUI();
     }
@@ -680,6 +786,10 @@
     updateUI() {
       const label = document.getElementById('js-mute-label');
       if (label) label.textContent = this.muted ? 'NHẠC NỀN LOFI: TẮT' : 'NHẠC NỀN LOFI: BẬT';
+      const hIcon = document.getElementById('js-header-music-icon');
+      const hText = document.getElementById('js-header-music-text');
+      if (hIcon) hIcon.textContent = this.muted ? '🔇' : '🎵';
+      if (hText) hText.textContent = this.muted ? 'TẮT' : 'LOFI';
     }
   }
 
@@ -938,6 +1048,11 @@
       this.width = window.innerWidth;
       this.height = window.innerHeight;
       this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+      this.isTouchOrMobile = window.matchMedia('(hover: none), (pointer: coarse), (max-width: 900px)').matches;
+      if (this.isTouchOrMobile) {
+        const cEl = document.getElementById('js-cursor');
+        if (cEl) cEl.style.display = 'none';
+      }
 
       this.currentView = 'projects';
       this.lensFxEnabled = true;
@@ -2288,6 +2403,10 @@
       if (muteBtn) {
         muteBtn.addEventListener('click', () => this.audio.toggleMute());
       }
+      const headerMusicBtn = document.getElementById('js-header-music-btn');
+      if (headerMusicBtn) {
+        headerMusicBtn.addEventListener('click', () => this.audio.toggleMute());
+      }
 
       // Wheel scrolling
       window.addEventListener('wheel', (e) => {
@@ -2389,6 +2508,9 @@
     onResize() {
       this.width = window.innerWidth;
       this.height = window.innerHeight;
+      this.isTouchOrMobile = window.matchMedia('(hover: none), (pointer: coarse), (max-width: 900px)').matches;
+      const cEl = document.getElementById('js-cursor');
+      if (cEl) cEl.style.display = this.isTouchOrMobile ? 'none' : '';
       this.renderer.setSize(this.width, this.height);
       this.sceneRT.setSize(this.width * this.dpr, this.height * this.dpr);
 
@@ -2412,13 +2534,15 @@
       this.smoothMouse2.x += 0.02 * (this.mouseNDC.x - this.smoothMouse2.x);
       this.smoothMouse2.y += 0.02 * (this.mouseNDC.y - this.smoothMouse2.y);
 
-      this.cursorCirclePx.x += 0.18 * (this.cursorPx.x - this.cursorCirclePx.x);
-      this.cursorCirclePx.y += 0.18 * (this.cursorPx.y - this.cursorCirclePx.y);
-      const dotEl = document.getElementById('js-cursor-dot');
-      const circleEl = document.getElementById('js-cursor-circle');
-      if (dotEl && circleEl) {
-        dotEl.style.transform = `translate3d(${this.cursorPx.x}px, ${this.cursorPx.y}px, 0)`;
-        circleEl.style.transform = `translate3d(${this.cursorCirclePx.x}px, ${this.cursorCirclePx.y}px, 0)`;
+      if (!this.isTouchOrMobile) {
+        this.cursorCirclePx.x += 0.18 * (this.cursorPx.x - this.cursorCirclePx.x);
+        this.cursorCirclePx.y += 0.18 * (this.cursorPx.y - this.cursorCirclePx.y);
+        const dotEl = document.getElementById('js-cursor-dot');
+        const circleEl = document.getElementById('js-cursor-circle');
+        if (dotEl && circleEl) {
+          dotEl.style.transform = `translate3d(${this.cursorPx.x}px, ${this.cursorPx.y}px, 0)`;
+          circleEl.style.transform = `translate3d(${this.cursorCirclePx.x}px, ${this.cursorCirclePx.y}px, 0)`;
+        }
       }
 
       this.stepFluidSimulation();
